@@ -28,6 +28,12 @@ import {
 /** Default DuckDB UI server port (encodes "DUC" = 4,21,3) */
 const DEFAULT_PORT = 4213
 
+// Match the WASM adapter so copying a result as JSON preserves every digit.
+function resultInteger(value: bigint): number | string {
+  const number = Number(value)
+  return Number.isSafeInteger(number) ? number : value.toString()
+}
+
 /** Generate a unique connection name */
 function generateConnectionName(): string {
   return `dbxlite-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`
@@ -238,7 +244,7 @@ export class DuckDBHttpConnector implements BaseConnector {
           case LogicalTypeId.INTEGER:
             return this.safeRead(dv, rowIdx * 4, 4, () => dv.getInt32(rowIdx * 4, true))
           case LogicalTypeId.BIGINT:
-            return this.safeRead(dv, rowIdx * 8, 8, () => Number(dv.getBigInt64(rowIdx * 8, true)))
+            return this.safeRead(dv, rowIdx * 8, 8, () => resultInteger(dv.getBigInt64(rowIdx * 8, true)))
           case LogicalTypeId.UTINYINT:
             return this.safeRead(dv, rowIdx, 1, () => dv.getUint8(rowIdx))
           case LogicalTypeId.USMALLINT:
@@ -246,7 +252,7 @@ export class DuckDBHttpConnector implements BaseConnector {
           case LogicalTypeId.UINTEGER:
             return this.safeRead(dv, rowIdx * 4, 4, () => dv.getUint32(rowIdx * 4, true))
           case LogicalTypeId.UBIGINT:
-            return this.safeRead(dv, rowIdx * 8, 8, () => Number(dv.getBigUint64(rowIdx * 8, true)))
+            return this.safeRead(dv, rowIdx * 8, 8, () => resultInteger(dv.getBigUint64(rowIdx * 8, true)))
           case LogicalTypeId.FLOAT:
             return this.safeRead(dv, rowIdx * 4, 4, () => dv.getFloat32(rowIdx * 4, true))
           case LogicalTypeId.DOUBLE:
@@ -356,12 +362,11 @@ export class DuckDBHttpConnector implements BaseConnector {
           case LogicalTypeId.HUGEINT:
           case LogicalTypeId.UHUGEINT: {
             return this.safeRead(dv, rowIdx * 16, 16, () => {
-              // 16 bytes, read as two 64-bit values
               const lower = dv.getBigUint64(rowIdx * 16, true)
-              const upper = dv.getBigInt64(rowIdx * 16 + 8, true)
-              // For display, just return as string if very large
-              if (upper === 0n) return Number(lower)
-              return `${upper}${lower.toString().padStart(20, '0')}`
+              const upper = type.id === LogicalTypeId.UHUGEINT
+                ? dv.getBigUint64(rowIdx * 16 + 8, true)
+                : dv.getBigInt64(rowIdx * 16 + 8, true)
+              return resultInteger((upper << 64n) | lower)
             })
           }
           case LogicalTypeId.UUID: {
