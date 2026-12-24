@@ -107,8 +107,8 @@ export function getContextualCompletions(
 	textUntilCursor: string,
 	lineText: string,
 	dialect?: DialectKey,
+	context = detectSQLContext(textUntilCursor),
 ): SQLCompletion[] {
-	const context = detectSQLContext(textUntilCursor);
 	const upperLine = lineText.toUpperCase();
 
 	const keywords = getKeywordsForDialect(dialect);

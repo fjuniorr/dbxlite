@@ -54,6 +54,19 @@ In Full mode, `extensions/catalogSuggestions.ts` also lets you search by a
 partial name. Check that matching columns show their source on every row,
 that Tab inserts the qualified name and that an existing alias takes precedence.
 
+DuckDB completion loads Tree-sitter and its SQL grammar from bundled WASM
+assets on demand. `extensions/sql/parser.ts` puts a temporary identifier in
+a copy of the SQL so incomplete fields like `c.` can be parsed without
+editing or running a query. `extensions/sql/scope.ts` resolves visible names
+and projected columns against the catalog. The upstream resolver still
+handles other dialects and serves as a fallback if WASM fails to load.
+
+When updating the grammar, run the provider integration tests against the
+actual WASM binaries and check the native app in WebKit. For example, type
+`WITH t AS (SELECT 1 AS n) SELECT * FROM t WHERE t.` and expect `n`.
+This general SQL grammar cannot infer every DuckDB expression. Give computed
+columns an explicit alias to expose them through a CTE or subquery.
+
 The Table / JSON switch lives in `extensions/results/`. PaginatedTable passes
 it to TableFooter through `resultViewControls`, leaving the upstream export
 buttons as the default when that prop is omitted. After a sync, run

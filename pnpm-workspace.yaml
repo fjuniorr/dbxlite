@@ -9,3 +9,6 @@ overrides:
 allowBuilds:
   esbuild: true
   '@swc/core': true
+  # The editor uses the published WASM grammar. No code generation or native bindings needed.
+  '@l1xnan/tree-sitter-sql': false
+  tree-sitter: false

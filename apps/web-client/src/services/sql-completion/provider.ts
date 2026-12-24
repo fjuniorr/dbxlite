@@ -1,17 +1,13 @@
 /**
  * Monaco completion provider factory for SQL.
  *
- * Phase 1 extraction: the ~490-line inline provider closure that lived
- * in `EditorPane.tsx` is moved here verbatim. Behavior is unchanged,
- * including known limitations (no dialect awareness, all-columns dump
- * in SELECT context, etc.). Subsequent phases address those.
- *
  * Dependencies (mode, data sources) are injected via callbacks so the
  * factory has no React/Zustand coupling. The only React-shaped piece
  * that remains is the consumer wiring in `EditorPane.tsx`.
  */
 
 import type * as monaco from "monaco-editor";
+import type { Scope, Source } from "../../extensions/sql/scope";
 import { catalogSuggestions } from "../../extensions/catalogSuggestions";
 import {
 	getSchemaFromAllSources,
@@ -154,7 +150,7 @@ export function createCompletionProvider(
 
 	return {
 		triggerCharacters: [" ", ".", "("],
-		provideCompletionItems: async (model, position, context) => {
+		provideCompletionItems: async (model, position, context, token) => {
 			// Mode gates depth (off / lite / full). See SQL_AUTOCOMPLETE_PLAN.md
 			// Axis 5 for the semantics. Lite is the new default for fresh users
 			// and the migration target for legacy "word"/"default" values.
@@ -221,6 +217,22 @@ export function createCompletionProvider(
 			const activeDialect = getDialect();
 			const dialectOnlyLabels = getDialectOnlyLabels(activeDialect);
 
+			const fullText = model.getValue();
+			const offset = model.getOffsetAt(position);
+			let scope: Scope | undefined;
+			if (activeDialect === "duckdb") {
+				try {
+					const { analyzeSQL } = await import("../../extensions/sql/parser");
+					if (token.isCancellationRequested) return { suggestions: [] };
+					const result = await analyzeSQL(fullText, offset - wordInfo.word.length, offset, schema.tables);
+					if (!result || token.isCancellationRequested) return { suggestions: [] };
+					scope = result;
+				} catch (error) {
+					logger.warn("SQL parser unavailable, using basic completion", error);
+				}
+			}
+			const sqlContext = scope?.context ?? detectSQLContext(textUntilPosition);
+
 			// Helper: apply ranking + sortText to a suggestion list right before
 			// returning to Monaco. Centralised so the 18+ return points all rank
 			// consistently. Empty arrays are returned as-is.
@@ -228,7 +240,6 @@ export function createCompletionProvider(
 				items: monaco.languages.CompletionItem[],
 			): monaco.languages.CompletionItem[] => {
 				if (items.length === 0) return items;
-				const sqlContext = detectSQLContext(textUntilPosition);
 				const ranked = applyRanking(items, {
 					sqlContext,
 					dialectOnlyLabels,
@@ -238,57 +249,30 @@ export function createCompletionProvider(
 				return ranked;
 			};
 
-			// Parse CTE names and table aliases from the CURRENT STATEMENT, not
-			// text-before-cursor and not the whole editor:
-			//   - Whole-statement (not before-cursor): a column reference in the
-			//     SELECT list (`SELECT a.|`) is typed before its FROM-clause
-			//     alias, so a cursor-bounded view can't yet see what `a` aliases.
-			//   - Statement-scoped (not whole editor): two statements can reuse
-			//     the same alias (`... as x` twice). Parsing the whole editor
-			//     lets the other statement's `x` shadow this one, offering columns
-			//     from the wrong source. extractQueryAtCursor respects ; inside
-			//     strings and comments.
-			// Context detection and dot-prefix parsing stay cursor-based above.
-			const fullText = model.getValue();
-			const statementText =
-				extractQueryAtCursor(fullText, model.getOffsetAt(position)) || fullText;
-			const cteNames = parseCTENames(statementText);
-			const aliases = parseTableAliases(statementText, cteNames, activeDialect === "duckdb");
-			const aliasMap = new Map(aliases.map((a) => [a.alias, a]));
+			// Keep the original resolver for cloud dialects and unavailable WASM assets.
+			let aliases: Source[];
+			let parts: string[];
+			if (scope) {
+				aliases = scope.sources;
+				parts = scope.parts;
+			} else {
+				const statement = extractQueryAtCursor(fullText, offset) || fullText;
+				aliases = parseTableAliases(statement, parseCTENames(statement), activeDialect === "duckdb");
+				const prefix = lineContent.slice(0, position.column - 1).match(/((?:(?:"\w+"|\w+)\.)+)\w*$/);
+				parts = prefix ? prefix[1].slice(0, -1).replace(/"/g, "").split(".") : [];
+			}
+			const key = (name: string) => scope ? name.toLowerCase() : name;
+			const matches = (name: string | undefined, target: string) => name !== undefined && key(name) === key(target);
+			const aliasMap = new Map(aliases.map((a) => [key(a.alias), a]));
 
 			// Build sets of known names for matching
 			const topLevelSourceNames = new Set(
-				(schema.topLevelSources || []).map((s) => s.name),
+				(schema.topLevelSources || []).map((s) => key(s.name)),
 			);
 			const databaseNames = new Set(
-				schema.tables.filter((t) => t.databaseName).map((t) => t.databaseName),
+				schema.tables.flatMap((t) => t.databaseName ? [key(t.databaseName)] : []),
 			);
-			const tableNames = new Set(schema.tables.map((t) => t.name));
-
-			// Check for dot notation FIRST: before adding any other suggestions
-			const textBeforeCursor = lineContent.substring(0, position.column - 1);
-			// Match qualified identifier with dot: "data.", "data.m", "data.main.", "data.main.t"
-			// Group 1: prefix with trailing dot (e.g., "archforge_ui." or "archforge_ui.main.")
-			// Group 2: partial word being typed (e.g., "" or "m")
-			const dotMatch = textBeforeCursor.match(/((?:(?:"\w+"|\w+)\.)+)(\w*)$/);
-			const word = wordInfo.word;
-
-			// Also check if completion was triggered by typing ".": this is a strong signal for dot notation
-			const triggeredByDot = context.triggerCharacter === ".";
-
-			// Debug logging for autocomplete
-			logger.debug("Completion triggered:", {
-				textBeforeCursor,
-				lineContent,
-				column: position.column,
-				dotMatch: dotMatch ? dotMatch[0] : null,
-				dotPrefix: dotMatch ? dotMatch[1] : null,
-				dotPartial: dotMatch ? dotMatch[2] : null,
-				word,
-				triggeredByDot,
-				topLevelSourceNames: Array.from(topLevelSourceNames),
-				databaseNames: Array.from(databaseNames),
-			});
+			const tableNames = new Set(schema.tables.map((t) => key(t.name)));
 
 			// Helper to find table by name (handles database-qualified names)
 			const findTable = (
@@ -297,9 +281,9 @@ export function createCompletionProvider(
 				schemaName?: string,
 			) => {
 				return schema.tables.find((t) => {
-					if (t.name !== tableName) return false;
-					if (dbName && t.databaseName !== dbName) return false;
-					if (schemaName && t.schemaName !== schemaName) return false;
+					if (!matches(t.name, tableName)) return false;
+					if (dbName && !matches(t.databaseName, dbName)) return false;
+					if (schemaName && !matches(t.schemaName, schemaName)) return false;
 					return true;
 				});
 			};
@@ -377,41 +361,26 @@ export function createCompletionProvider(
 			// qualifier the user typed, so it is precise — not the noisy
 			// all-columns dump lite exists to suppress (that stays full-only,
 			// gated separately below).
-			if (dotMatch) {
-				// Strip trailing dot from prefix: "archforge_ui." -> "archforge_ui"
-				const fullPrefix = dotMatch[1].replace(/\.$/, "");
-				const parts = fullPrefix.replace(/"/g, "").split(".");
-				logger.debug("Dot match found:", { fullPrefix, parts });
-
+			if (parts.length) {
 				// Single part: could be alias, database, schema, or table name
 				if (parts.length === 1) {
 					const prefix = parts[0];
 					logger.debug("Checking single part:", {
 						prefix,
-						inDatabaseNames: databaseNames.has(prefix),
-						inTopLevelSourceNames: topLevelSourceNames.has(prefix),
-						inTableNames: tableNames.has(prefix),
+						inDatabaseNames: databaseNames.has(key(prefix)),
+						inTopLevelSourceNames: topLevelSourceNames.has(key(prefix)),
+						inTableNames: tableNames.has(key(prefix)),
 					});
 
 					// 1. Check if prefix is a table alias
-					const aliasInfo = aliasMap.get(prefix);
+					const aliasInfo = scope?.context === "table" ? undefined : aliasMap.get(key(prefix));
 					if (aliasInfo) {
-						// If alias points to a CTE, we don't have column info: return empty
-						if (aliasInfo.isCTE) {
-							logger.debug(
-								"Alias points to CTE, no column info available:",
-								{
-									alias: prefix,
-									cteName: aliasInfo.tableName,
-								},
-							);
-							return { suggestions: [] };
-						}
-						const table = findTable(
+						const table = scope ? aliasInfo.table : findTable(
 							aliasInfo.tableName,
 							aliasInfo.databaseName,
 							aliasInfo.schemaName,
 						);
+						if (aliasInfo.isCTE && !table?.columns.length) return { suggestions: [] };
 						const resolved = await resolveColumns(table, {
 							tableName: aliasInfo.tableName,
 							databaseName: aliasInfo.databaseName,
@@ -445,13 +414,13 @@ export function createCompletionProvider(
 
 					// 2. Check if prefix is a database/data source name -> show schemas or tables
 					if (
-						databaseNames.has(prefix) ||
-						topLevelSourceNames.has(prefix)
+						databaseNames.has(key(prefix)) ||
+						topLevelSourceNames.has(key(prefix))
 					) {
 						// First try to show schemas within this database
 						const schemasInDb = new Set<string>();
 						for (const t of schema.tables) {
-							if (t.databaseName === prefix && t.schemaName) {
+							if (matches(t.databaseName, prefix) && t.schemaName) {
 								schemasInDb.add(t.schemaName);
 							}
 						}
@@ -471,7 +440,7 @@ export function createCompletionProvider(
 						} else {
 							// No schemas: show tables directly
 							for (const t of schema.tables) {
-								if (t.databaseName === prefix) {
+								if (matches(t.databaseName, prefix)) {
 									const insertText =
 										quoteIdentifier(t.name, t.sourceType);
 									suggestions.push({
@@ -489,8 +458,8 @@ export function createCompletionProvider(
 					}
 
 					// 3. Check if prefix is a table name (show columns)
-					if (tableNames.has(prefix)) {
-						const table = schema.tables.find((x) => x.name === prefix);
+					if (tableNames.has(key(prefix))) {
+						const table = schema.tables.find((x) => matches(x.name, prefix));
 						const resolved = await resolveColumns(table, {
 							tableName: prefix,
 							databaseName: table?.databaseName,
@@ -519,7 +488,7 @@ export function createCompletionProvider(
 				if (parts.length === 2) {
 					const [dbName, schemaName] = parts;
 					for (const t of schema.tables) {
-						if (t.databaseName === dbName && t.schemaName === schemaName) {
+						if (matches(t.databaseName, dbName) && matches(t.schemaName, schemaName)) {
 							const insertText =
 								quoteIdentifier(t.name, t.sourceType);
 							suggestions.push({
@@ -569,32 +538,21 @@ export function createCompletionProvider(
 
 			// If triggered by dot but no dot match, suppress SQL keywords.
 			// This prevents showing ABS, ALL, etc. when user types "data."
-			if (triggeredByDot) {
+			if (context.triggerCharacter === ".") {
 				logger.debug(
 					"Triggered by dot but no match found: returning empty suggestions",
 				);
 				return { suggestions: rank(suggestions) };
 			}
 
-			// No dot notation: detect SQL context
-			logger.debug(
-				"No dot notation detected, falling through to SQL context. dotMatch was:",
-				dotMatch,
-			);
-			// Keep FROM and JOIN in table mode after the first character is typed.
-			const beforeWord = textUntilPosition.slice(0, textUntilPosition.length - word.length);
-			const contextText = activeDialect === "duckdb" && detectSQLContext(beforeWord) === "table"
-				? beforeWord : textUntilPosition;
-			const sqlContext = detectSQLContext(contextText);
-			logger.debug("SQL context detected:", sqlContext);
-
 			// Get contextual SQL completions (keywords, functions, snippets)
 			// scoped to the active dialect (so Snowflake users get QUALIFY,
 			// BigQuery users get ARRAY_AGG WITH OFFSET, etc.).
 			const sqlCompletions = getContextualCompletions(
-				contextText,
+				textUntilPosition,
 				lineContent,
 				activeDialect,
+				sqlContext,
 			);
 
 			// Add SQL completions
@@ -626,7 +584,7 @@ export function createCompletionProvider(
 			const includeColumns = isFullMode && (sqlContext === "column" || sqlContext === "all");
 			if (activeDialect === "duckdb" && (includeColumns || sqlContext === "table" || sqlContext === "all")) {
 				const items = catalogSuggestions({
-					tables: schema.tables, aliases, includeColumns, range,
+					tables: schema.tables, aliases, includeColumns, range, ctes: scope?.ctes,
 					kinds: m.languages.CompletionItemKind, quoteColumn,
 				});
 				return { suggestions: rank(suggestions.concat(items)) };

@@ -16,6 +16,7 @@
     "@ide/duckdb-adapter": "workspace:*",
     "@ide/plugins": "workspace:*",
     "@ide/storage": "workspace:*",
+    "@l1xnan/tree-sitter-sql": "0.4.7",
     "@vercel/analytics": "^1.6.1",
     "@vercel/speed-insights": "^1.3.1",
     "argon2-browser": "^1.18.0",
@@ -25,6 +26,7 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "sql-formatter": "^10.0.0",
+    "web-tree-sitter": "0.27.3",
     "zustand": "^5.0.9"
   },
   "devDependencies": {

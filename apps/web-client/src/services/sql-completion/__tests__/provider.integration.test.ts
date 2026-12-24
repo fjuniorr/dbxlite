@@ -28,6 +28,14 @@ import {
 import { labelText } from "../ranking";
 import { createCompletionProvider } from "../provider";
 
+// Node loads the same WASM binaries from disk instead of Vite's public URLs.
+vi.mock("web-tree-sitter/web-tree-sitter.wasm?url", () => ({
+	default: require.resolve("web-tree-sitter/web-tree-sitter.wasm"),
+}));
+vi.mock("@l1xnan/tree-sitter-sql/tree-sitter-sql.wasm?url", () => ({
+	default: require.resolve("@l1xnan/tree-sitter-sql/tree-sitter-sql.wasm"),
+}));
+
 // ---------------------------------------------------------------------
 // Fake Monaco / model primitives
 // ---------------------------------------------------------------------
@@ -197,6 +205,56 @@ describe("attached DuckDB catalogs", () => {
 				],
 			}],
 		}],
+	});
+
+	async function atCursor(sql: string) {
+		return getSuggestions(provider, makeFakeModel({
+			text: sql.replace("|", ""), cursorOffset: sql.indexOf("|"),
+		}));
+	}
+
+	test.each([
+		["reports.sales.|", ["orders", "regions"]],
+		["SELECT * FROM REPORTS.SALES.|", ["orders", "regions"]],
+		["SELECT o.| FROM sales.orders o", ["accountid"]],
+		['SELECT "My.O".| FROM reports.sales.orders AS "My.O"', ["accountid"]],
+		["SELECT x.| FROM orders x WHERE EXISTS (SELECT 1 FROM regions x)", ["accountid"]],
+		["SELECT * FROM orders x WHERE EXISTS (SELECT 1 FROM regions x WHERE x.|)", ["account_code"]],
+		["SELECT * FROM orders o WHERE EXISTS (SELECT 1 FROM regions r WHERE O.|)", ["accountid"]],
+		["SELECT * FROM orders x WHERE EXISTS (SELECT 1 FROM regions x WHERE x.|", ["account_code"]],
+		["SELECT x.| FROM orders x UNION ALL SELECT * FROM regions x", ["accountid"]],
+		["SELECT * FROM orders x UNION ALL SELECT x.| FROM regions x", ["account_code"]],
+		["SELECT * FROM orders o JOIN regions r ON r.| = o.accountid", ["account_code"]],
+		["SELECT d.| FROM (SELECT o.*, 1 AS n FROM orders o) d", ["accountid", "n"]],
+		["WITH q AS (SELECT accountid AS buyer, count(*) AS total FROM orders) SELECT q.| FROM q", ["buyer", "total"]],
+		["WITH a(id) AS (SELECT accountid FROM orders), b AS (SELECT * FROM a) SELECT c.| FROM b c", ["id"]],
+		["WITH orders AS (SELECT * FROM regions) SELECT o.| FROM orders o", ["account_code"]],
+		["WITH q AS (SELECT * FROM orders o) SELECT o.| FROM q", []],
+		["SELECT * FROM orders o WHERE EXISTS (SELECT 1 FROM regions r) AND r.|", []],
+		["SELECT '😃; FROM regions o' AS s, o.| FROM orders o /* JOIN regions o */", ["accountid"]],
+		["SELECT * FROM orders WHERE accountid = 'FROM regions r|'", []],
+		["SELECT * FROM orders WHERE accountid = 'NM|", []],
+		["SELECT * FROM orders -- JOIN regions r WHERE r.|", []],
+		["SELECT * FROM orders /* WHERE orders.| */", []],
+		["SELECT * FROM orders WHERE /* orders.|", []],
+		["WITH q(buyer) AS (SELECT accountid, 1 AS n FROM orders) SELECT q.| FROM q", ["buyer", "n"]],
+		["WITH a AS (SELECT * FROM orders), b AS (SELECT a.| FROM a) SELECT * FROM regions a", ["accountid"]],
+	])("resolves only the visible fields at %s", async (sql, expected) => {
+		expect((await atCursor(sql)).map(labelText)).toEqual(expected);
+	});
+
+	test("suggests CTEs at FROM and limits unqualified fields to their output", async () => {
+		const withClause = "WITH buyers AS (SELECT accountid AS buyer FROM orders) ";
+		expect((await atCursor(withClause + "SELECT * FROM buy|")).map(labelText)).toContain("buyers");
+		const items = await atCursor(withClause + "SELECT bu| FROM buyers b");
+		expect(items.find((s) => labelText(s) === "buyer")?.insertText).toBe("b.buyer");
+		expect(items.map(labelText)).not.toContain("accountid");
+	});
+
+	test("quotes each alias correctly in self-joins", async () => {
+		const items = await atCursor('SELECT acc| FROM orders a JOIN orders "Other O" ON true');
+		expect(items.filter((s) => labelText(s) === "accountid").map((s) => s.insertText))
+			.toEqual(["a.accountid", '"Other O".accountid']);
 	});
 
 	test.each(["SELECT * FROM ", "SELECT * FROM der", "SELECT * FROM a JOIN ord"])(
