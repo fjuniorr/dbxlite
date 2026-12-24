@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ServerCatalogProvider } from "./extensions/ServerCatalog";
 import { wireWarehouseBackends } from "./services/ai/wire-warehouse-backends";
 import { queryService } from "./services/streaming-query-service";
 
@@ -733,6 +734,7 @@ function AppContent() {
 				maxTabs={3}
 			/>
 
+			<ServerCatalogProvider>
 			<ResizableExplorer isVisible={showExplorer} onToggle={toggleExplorer}>
 				<DataSourceExplorer
 					isVisible={showExplorer}
@@ -843,6 +845,7 @@ function AppContent() {
 				exportElapsedSeconds={exportElapsedSeconds}
 				dataSources={dataSources}
 			/>
+			</ServerCatalogProvider>
 
 			<SettingsModalWrapper
 				isOpen={showSettings}

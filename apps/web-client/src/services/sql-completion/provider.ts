@@ -252,7 +252,7 @@ export function createCompletionProvider(
 			const statementText =
 				extractQueryAtCursor(fullText, model.getOffsetAt(position)) || fullText;
 			const cteNames = parseCTENames(statementText);
-			const aliases = parseTableAliases(statementText, cteNames);
+			const aliases = parseTableAliases(statementText, cteNames, activeDialect === "duckdb");
 			const aliasMap = new Map(aliases.map((a) => [a.alias, a]));
 
 			// Build sets of known names for matching
@@ -269,7 +269,7 @@ export function createCompletionProvider(
 			// Match qualified identifier with dot: "data.", "data.m", "data.main.", "data.main.t"
 			// Group 1: prefix with trailing dot (e.g., "archforge_ui." or "archforge_ui.main.")
 			// Group 2: partial word being typed (e.g., "" or "m")
-			const dotMatch = textBeforeCursor.match(/((?:\w+\.)+)(\w*)$/);
+			const dotMatch = textBeforeCursor.match(/((?:(?:"\w+"|\w+)\.)+)(\w*)$/);
 			const word = wordInfo.word;
 
 			// Also check if completion was triggered by typing ".": this is a strong signal for dot notation
@@ -379,7 +379,7 @@ export function createCompletionProvider(
 			if (dotMatch) {
 				// Strip trailing dot from prefix: "archforge_ui." -> "archforge_ui"
 				const fullPrefix = dotMatch[1].replace(/\.$/, "");
-				const parts = fullPrefix.split(".");
+				const parts = fullPrefix.replace(/"/g, "").split(".");
 				logger.debug("Dot match found:", { fullPrefix, parts });
 
 				// Single part: could be alias, database, schema, or table name
@@ -605,6 +605,17 @@ export function createCompletionProvider(
 				});
 			}
 
+			// A server catalog can contain thousands of unrelated columns. Prefer
+			// tables named in the current statement when their metadata is available.
+			const referenced = activeDialect === "duckdb" && isFullMode
+				? aliases.flatMap((ref) => {
+						if (ref.isCTE || !ref.databaseName || !ref.schemaName) return [];
+						const table = findTable(ref.tableName, ref.databaseName, ref.schemaName);
+						return table?.columns.length ? [table] : [];
+					})
+				: [];
+			const columnTables = referenced.length ? new Set(referenced) : schema.tables;
+
 			// Context-based schema suggestions
 			if (sqlContext === "table") {
 				// After FROM/JOIN: show top-level sources (databases, files)
@@ -623,11 +634,7 @@ export function createCompletionProvider(
 					});
 				}
 			} else if (sqlContext === "column" && isFullMode) {
-				// After SELECT, WHERE, etc.: show columns.
-				// Lite mode skips the all-columns-from-all-tables dump: it's
-				// noisy when there are many tables and Phase 3b will replace
-				// it with FROM-clause-aware filtering.
-				for (const t of schema.tables) {
+				for (const t of columnTables) {
 					for (const c of t.columns) {
 						suggestions.push({
 							label: c,
@@ -655,7 +662,7 @@ export function createCompletionProvider(
 					});
 				}
 				// Also show columns in 'all' context (full mode only)
-				if (isFullMode) for (const t of schema.tables) {
+				if (isFullMode) for (const t of columnTables) {
 					for (const c of t.columns) {
 						suggestions.push({
 							label: c,

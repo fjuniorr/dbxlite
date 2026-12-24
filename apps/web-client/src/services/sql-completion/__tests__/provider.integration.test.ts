@@ -179,6 +179,38 @@ async function getSuggestions(
 // Tests
 // ---------------------------------------------------------------------
 
+describe("attached DuckDB catalogs", () => {
+	const provider = makeProvider({
+		mode: "full",
+		dialect: "duckdb",
+		dataSources: [{
+			id: "server:reports",
+			name: "reports",
+			type: "duckdb",
+			uploadedAt: new Date(0),
+			schemas: [{
+				name: "sales",
+				tables: [
+					{ name: "orders", schema: "sales", columns: [{ name: "accountid", type: "VARCHAR" }] },
+					{ name: "regions", schema: "sales", columns: [{ name: "account_code", type: "VARCHAR" }] },
+				],
+			}],
+		}],
+	});
+
+	test.each([
+		'SELECT * FROM reports.sales.orders WHERE acco',
+		'SELECT * FROM reports.sales.orders WHERE reports.sales.orders.',
+		'SELECT * FROM "reports"."sales"."orders" o WHERE o.',
+		'SELECT * FROM "reports"."sales"."orders" WHERE "reports"."sales"."orders".',
+	])("suggests columns from the referenced table in %s", async (text) => {
+		const items = await getSuggestions(provider, makeFakeModel({ text }));
+		const labels = items.map((s) => s.label);
+		expect(labels).toContain("accountid");
+		expect(labels).not.toContain("account_code");
+	});
+});
+
 describe("provider — mode gate", () => {
 	test("'off' returns no suggestions regardless of context", async () => {
 		const provider = makeProvider({

@@ -1,6 +1,7 @@
 import * as monaco from "monaco-editor";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { format } from "sql-formatter";
+import { useEditorSources } from "../extensions/ServerCatalog";
 import { createCompletionProvider } from "../services/sql-completion";
 import { queryService } from "../services/streaming-query-service";
 import type { AutocompleteMode } from "../stores/settingsStore";
@@ -107,11 +108,12 @@ const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
 			theme = "vs-dark",
 			fontSize = 14,
 			fontFamily = 'Menlo, Monaco, "Courier New", monospace',
-			dataSources,
+			dataSources: sources,
 		},
 		ref,
 	) => {
 		const { activeConnector } = useQueryContext();
+		const dataSources = useEditorSources(sources, activeConnector);
 		const activeConnectorRef = useRef<ConnectorType>(activeConnector);
 		const containerRef = useRef<HTMLDivElement | null>(null);
 		const editorInstanceRef =

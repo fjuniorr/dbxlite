@@ -37,6 +37,7 @@ export interface TableAlias {
 export function parseTableAliases(
 	sql: string,
 	cteNames?: Set<string>,
+	includeQualifiedTables = false,
 ): TableAlias[] {
 	const aliases: TableAlias[] = [];
 
@@ -47,7 +48,7 @@ export function parseTableAliases(
 	//   2. Single-quoted file paths (DuckDB): 'data/foo-bar.parquet'
 	//      — these can contain hyphens, slashes, and dots in the
 	//      extension, none of which the bare-identifier form accepts.
-	//   3. Bare identifiers with optional dot-qualification: db.schema.table
+	//   3. Bare or double-quoted identifiers: db.schema.table or "db"."schema"."table"
 	// The alias group carries a negative lookahead for reserved keywords. The
 	// `,\s*` branch also fires on projection-list commas, so `SELECT a, b FROM`
 	// matches `, b` — without the lookahead the alias group would swallow the
@@ -56,15 +57,18 @@ export function parseTableAliases(
 	// keyword in the alias slot both drops the phantom and leaves the clause
 	// boundary intact for the next iteration.
 	const tableRefPattern =
-		/(?:\b(?:FROM|JOIN|INNER\s+JOIN|LEFT\s+(?:OUTER\s+)?JOIN|RIGHT\s+(?:OUTER\s+)?JOIN|FULL\s+(?:OUTER\s+)?JOIN|CROSS\s+JOIN)\s+|,\s*)(`[^`]+`|'[^']+'|[\w.]+)(?:\s+(?:AS\s+)?(?!(?:FROM|SELECT|WHERE|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|ON|USING|AND|OR|ORDER|GROUP|BY|HAVING|LIMIT|OFFSET|UNION|EXCEPT|INTERSECT|INTO|VALUES)\b)(\w+))?/gi;
+		/(?:\b(?:FROM|JOIN|INNER\s+JOIN|LEFT\s+(?:OUTER\s+)?JOIN|RIGHT\s+(?:OUTER\s+)?JOIN|FULL\s+(?:OUTER\s+)?JOIN|CROSS\s+JOIN)\s+|,\s*)(`[^`]+`|'[^']+'|(?:"\w+"|\w+)(?:\.(?:"\w+"|\w+))*)(?:\s+(?:AS\s+)?(?!(?:FROM|SELECT|WHERE|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|ON|USING|AND|OR|ORDER|GROUP|BY|HAVING|LIMIT|OFFSET|UNION|EXCEPT|INTERSECT|INTO|VALUES)\b)(\w+))?/gi;
 
 	let match: RegExpExecArray | null;
 
 	while ((match = tableRefPattern.exec(sql)) !== null) {
-		const fullTableRef = match[1];
-		const alias = match[2];
+		const fullTableRef = match[1].startsWith("'") || match[1].startsWith("`")
+			? match[1]
+			: match[1].replace(/"/g, "");
+		// DuckDB also accepts the table name as a qualifier without an explicit alias.
+		const implicit = includeQualifiedTables && /^\w+\.\w+\.\w+$/.test(fullTableRef);
+		const alias = match[2] ?? (implicit ? fullTableRef.split(".")[2] : undefined);
 
-		// Skip if no alias provided
 		if (!alias) continue;
 
 		// Skip SQL keywords that might match as aliases. The `,\s*` branch of

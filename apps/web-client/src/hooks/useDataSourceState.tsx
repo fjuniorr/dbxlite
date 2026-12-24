@@ -17,7 +17,7 @@ import {
 import { ClockIcon, CloudIcon, ColumnsIcon, DatabaseIcon, EyeIcon, FileIcon, FolderIcon, RefreshIcon, TableIcon } from "../components/Icons";
 import { useCatalogRecovery } from "../extensions/postgres/useCatalogRecovery";
 import { useLocalDatabase } from "./useLocalDatabase";
-import { useServerDatabases } from "./useServerDatabases";
+import { useServerCatalog } from "../extensions/ServerCatalog";
 import type { CatalogInfo, SchemaInfo } from "@ide/connectors";
 
 const logger = createLogger("useDataSourceState");
@@ -78,7 +78,7 @@ export function useDataSourceState({
 	const localDatabase = useLocalDatabase();
 
 	// Server databases (only in HTTP mode)
-	const serverDatabases = useServerDatabases(isHttpMode);
+	const serverDatabases = useServerCatalog();
 	const retryCatalogs = useCatalogRecovery(isHttpMode, localDatabase, serverDatabases);
 	const refreshServer = retryCatalogs ?? serverDatabases.refreshDatabases;
 
