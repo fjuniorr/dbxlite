@@ -107,3 +107,9 @@ SELECT * FROM postgres_query('reports',
 
 Check that Disconnect removes the catalog, reconnect restores it, and
 reloading the page shows the schemas without any per-table counts.
+
+If the tunnel drops, restart it and return to DBXLite. After a catalog error,
+Explorer retries both session tables and attached databases when the app
+regains focus. To retry manually, use the refresh button in **PostgreSQL**.
+“Attached” means DuckDB still holds the service reference. Refreshing reads
+metadata only. Run any failed SQL yourself when ready.

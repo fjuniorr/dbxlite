@@ -55,8 +55,12 @@ export function PostgresButton({ disabled, onCatalogChange }: ServerToolProps) {
 				<div className="pg-heading">
 					<DatabaseIcon size={19} />
 					<h2 id="pg-title">PostgreSQL</h2>
-					<button type="button" className="file-button" aria-label="Refresh services"
-						disabled={busy !== null} onClick={() => void refresh()}>
+					<button type="button" className="file-button" aria-label="Refresh services and Explorer"
+						title="Refresh services and Explorer"
+						disabled={busy !== null} onClick={() => {
+							void refresh();
+							onCatalogChange(false);
+						}}>
 						<RefreshIcon size={16} />
 					</button>
 					<button type="button" className="file-button" aria-label="Close"
@@ -72,7 +76,7 @@ export function PostgresButton({ disabled, onCatalogChange }: ServerToolProps) {
 							<div className="pg-service" key={service.name}>
 								<div>
 									<strong>{service.name}</strong>
-									<span>{conflict ? "Name already in use" : connected ? "Connected · Read only" : "Read only"}</span>
+									<span>{conflict ? "Name already in use" : connected ? "Attached · Read only" : "Read only"}</span>
 								</div>
 								<button type="button" disabled={busy !== null || conflict}
 									className={connected ? "file-button" : "pg-connect"}

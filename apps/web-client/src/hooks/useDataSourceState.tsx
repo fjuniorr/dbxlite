@@ -15,6 +15,7 @@ import {
 	formatBytes,
 } from "../utils/treeConverters";
 import { ClockIcon, CloudIcon, ColumnsIcon, DatabaseIcon, EyeIcon, FileIcon, FolderIcon, RefreshIcon, TableIcon } from "../components/Icons";
+import { useCatalogRecovery } from "../extensions/postgres/useCatalogRecovery";
 import { useLocalDatabase } from "./useLocalDatabase";
 import { useServerDatabases } from "./useServerDatabases";
 import type { CatalogInfo, SchemaInfo } from "@ide/connectors";
@@ -78,6 +79,8 @@ export function useDataSourceState({
 
 	// Server databases (only in HTTP mode)
 	const serverDatabases = useServerDatabases(isHttpMode);
+	const retryCatalogs = useCatalogRecovery(isHttpMode, localDatabase, serverDatabases);
+	const refreshServer = retryCatalogs ?? serverDatabases.refreshDatabases;
 
 	const [collapsedSections, setCollapsedSections] = useState<Set<string>>(
 		() => {
@@ -190,9 +193,9 @@ export function useDataSourceState({
 	useEffect(() => {
 		if (!onServerDatabaseRefresh) return;
 		onServerDatabaseRefresh(
-			isHttpMode ? serverDatabases.refreshDatabases : null,
+			isHttpMode ? refreshServer : null,
 		);
-	}, [onServerDatabaseRefresh, serverDatabases.refreshDatabases, isHttpMode]);
+	}, [onServerDatabaseRefresh, refreshServer, isHttpMode]);
 
 	// Manual BigQuery data loading
 	const loadBigQueryData = useCallback(async () => {
@@ -589,7 +592,7 @@ export function useDataSourceState({
 							id: "refresh-session-tables",
 							label: "Refresh",
 							icon: <RefreshIcon size={14} />,
-							onClick: () => localDatabase.refreshSchema(),
+							onClick: retryCatalogs ?? localDatabase.refreshSchema,
 						},
 					],
 				});
@@ -769,7 +772,7 @@ export function useDataSourceState({
 						id: "refresh-server-databases",
 						label: "Refresh",
 						icon: <RefreshIcon size={14} />,
-						onClick: () => serverDatabases.refreshDatabases(),
+						onClick: refreshServer,
 					},
 				],
 			});
@@ -980,6 +983,8 @@ export function useDataSourceState({
 		localDatabase,
 		isHttpMode,
 		serverDatabases,
+		retryCatalogs,
+		refreshServer,
 	]);
 
 	// Apply node expansion in useEffect (not during render)
