@@ -45,6 +45,13 @@ callback in App, and database discovery in useServerDatabases. The HTTP
 connector also serializes requests per named connection. Check for an
 upstream fix there before carrying that patch forward.
 
+The Table / JSON switch lives in `extensions/results/`. PaginatedTable passes
+it to TableFooter through `resultViewControls`, leaving the upstream export
+buttons as the default when that prop is omitted. After a sync, run
+`SELECT i FROM range(105) t(i)` with the default 100-row page size. Check
+that JSON shows five records on page two and Table returns to the same page.
+Switching views must reuse the loaded rows without executing the SQL again.
+
 ## Start locally
 
 Install the pinned pnpm dependencies once. Run these commands from the project

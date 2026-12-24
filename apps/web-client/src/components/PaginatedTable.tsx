@@ -6,6 +6,7 @@ import React, {
 	useRef,
 	useState,
 } from "react";
+import { JsonResults, type ResultView, ResultViewSwitch } from "../extensions/results/ResultView";
 import type { QueryResult } from "../services/streaming-query-service";
 import { CellModal, type CellModalData } from "./table/CellModal";
 import { ColumnContextMenu } from "./table/ColumnContextMenu";
@@ -76,6 +77,7 @@ const PaginatedTable = React.memo(forwardRef<PaginatedTableHandle, PaginatedTabl
 		const editInputRef = useRef<HTMLInputElement | null>(null);
 
 		// UI state
+		const [resultView, setResultView] = useState<ResultView>("Table");
 		const [showSchemaModal, setShowSchemaModal] = useState(false);
 		const [cellModal, setCellModal] = useState<{
 			value: unknown;
@@ -415,6 +417,7 @@ const PaginatedTable = React.memo(forwardRef<PaginatedTableHandle, PaginatedTabl
 
 		// Error state - show either external error (from useQueryExecution) or internal error (from useTableData)
 		const displayError = externalError || error;
+		const showJson = resultView === "JSON" && columns.length > 0 && !loading && !loadingPage;
 
 		return (
 			<div className="results-pane-compact">
@@ -462,7 +465,11 @@ const PaginatedTable = React.memo(forwardRef<PaginatedTableHandle, PaginatedTabl
 					</div>
 				) : (
 					<>
-						{/* Header */}
+						{showJson && (
+							<JsonResults key={currentPage} rows={pageData} fontSize={gridFontSize} />
+						)}
+						{/* Keep the virtual grid mounted to preserve its scroll position and observers. */}
+						<div style={{ display: showJson ? "none" : "contents" }}>
 						<TableHeader
 							headerScrollRef={headerScrollRef}
 							columns={columns}
@@ -525,6 +532,7 @@ const PaginatedTable = React.memo(forwardRef<PaginatedTableHandle, PaginatedTabl
 					setSelectionStart={setSelectionStart}
 					setSelectionEnd={setSelectionEnd}
 				/>
+						</div>
 					</>
 				)}
 
@@ -548,6 +556,16 @@ const PaginatedTable = React.memo(forwardRef<PaginatedTableHandle, PaginatedTabl
 					loading={loading}
 					isExporting={isExporting}
 					handleExport={handleExport}
+					resultViewControls={
+						<ResultViewSwitch
+							view={resultView}
+							disabled={loading || loadingPage || columns.length === 0}
+							onChange={(view) => {
+								if (view === "JSON") clearSelection();
+								setResultView(view);
+							}}
+						/>
+					}
 					setShowSchemaModal={setShowSchemaModal}
 					onShowHistory={onShowHistory}
 					historyCount={historyCount}

@@ -27,7 +27,8 @@ interface TableFooterProps {
 		duration?: number,
 	) => void;
 
-	// Export
+	// Result actions
+	resultViewControls?: React.ReactNode;
 	loading: boolean;
 	isExporting: boolean;
 	handleExport: (format: "csv" | "json" | "parquet") => void;
@@ -43,7 +44,7 @@ interface TableFooterProps {
 
 /**
  * Footer component for PaginatedTable.
- * Contains stats, pagination controls, and export buttons.
+ * Contains stats, pagination controls, and result actions.
  */
 export function TableFooter({
 	currentPage,
@@ -62,6 +63,7 @@ export function TableFooter({
 	setPageInputValue,
 	showToast,
 	loading,
+	resultViewControls,
 	isExporting,
 	handleExport,
 	setShowSchemaModal,
@@ -204,35 +206,39 @@ export function TableFooter({
 				<span className="pagination-badge">Paginated</span>
 			</div>
 
-			{/* Right: Export buttons */}
+			{/* Right: Result actions */}
 			<div className="flex-row gap-sm">
-				<button
-					data-testid="export-csv"
-					onClick={() => handleExport("csv")}
-					disabled={loading || columns.length === 0 || isExporting}
-					className="export-btn"
-					title={isExporting ? "Export in progress..." : "Export as CSV"}
-				>
-					CSV
-				</button>
-				<button
-					data-testid="export-json"
-					onClick={() => handleExport("json")}
-					disabled={loading || columns.length === 0 || isExporting}
-					className="export-btn"
-					title={isExporting ? "Export in progress..." : "Export as JSON"}
-				>
-					JSON
-				</button>
-				<button
-					data-testid="export-parquet"
-					onClick={() => handleExport("parquet")}
-					disabled={loading || columns.length === 0 || isExporting}
-					className="export-btn"
-					title={isExporting ? "Export in progress..." : "Export as Parquet"}
-				>
-					Parquet
-				</button>
+				{resultViewControls ?? (
+					<>
+						<button
+							data-testid="export-csv"
+							onClick={() => handleExport("csv")}
+							disabled={loading || columns.length === 0 || isExporting}
+							className="export-btn"
+							title={isExporting ? "Export in progress..." : "Export as CSV"}
+						>
+							CSV
+						</button>
+						<button
+							data-testid="export-json"
+							onClick={() => handleExport("json")}
+							disabled={loading || columns.length === 0 || isExporting}
+							className="export-btn"
+							title={isExporting ? "Export in progress..." : "Export as JSON"}
+						>
+							JSON
+						</button>
+						<button
+							data-testid="export-parquet"
+							onClick={() => handleExport("parquet")}
+							disabled={loading || columns.length === 0 || isExporting}
+							className="export-btn"
+							title={isExporting ? "Export in progress..." : "Export as Parquet"}
+						>
+							Parquet
+						</button>
+					</>
+				)}
 				<button
 					data-testid="show-schema"
 					onClick={() => setShowSchemaModal(true)}

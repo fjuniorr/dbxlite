@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
  *
  * Each test is independent and includes proper wait conditions for async operations.
  * Tests cover critical user flows including query execution, file uploads, pagination,
- * exports, table sorting, tab management, schema viewing, and error handling.
+ * result views, table sorting, tab management, schema viewing, and error handling.
  *
  * Uses data-testid attributes for stable, resilient selectors.
  */
@@ -206,67 +206,29 @@ test.describe('3. Pagination', () => {
   });
 });
 
-test.describe('4. Export', () => {
-  test.skip('should export results to CSV', async ({ page }) => {
-    // Skip: Export uses blob URLs, not standard downloads
+test.describe('4. Result views', () => {
+  test('shows the loaded page as JSON and returns to the same page in the grid', async ({ page }) => {
     await page.goto('/');
     await waitForAppReady(page);
-
-    // Execute a simple query
-    await setEditorContent(page, 'SELECT 1 as id, \'Export Test\' as name');
+    await setEditorContent(page, "SELECT i::INT AS id, 'A & B' AS title, NULL AS notes FROM range(105) t(i)");
     await runQuery(page);
+    const firstCell = page.getByTestId('table-cell').first();
+    await expect(firstCell).toHaveText('0');
+    await expect(page.locator('.table-footer').getByRole('button', { name: /CSV|Parquet/ })).toHaveCount(0);
 
-    await waitForResults(page);
+    const views = page.getByRole('group', { name: 'Result view' });
+    await views.getByRole('button', { name: 'JSON' }).click();
+    await expect(firstCell).toBeHidden();
+    const json = page.getByLabel('Results as JSON');
+    const rows = Array.from({ length: 105 }, (_, id) => ({ id, title: 'A & B', notes: null }));
+    await expect(json).toHaveValue(JSON.stringify(rows.slice(0, 100), null, 2));
 
-    // Set up download handler
-    const downloadPromise = page.waitForEvent('download');
-
-    // Click CSV export button using data-testid
-    await page.locator('[data-testid="export-csv"]').click();
-
-    // Wait for download
-    const download = await downloadPromise;
-
-    // Verify download filename
-    expect(download.suggestedFilename()).toMatch(/\.csv$/);
-  });
-
-  test.skip('should export results to JSON', async ({ page }) => {
-    // Skip: Export uses blob URLs, not standard downloads
-    await page.goto('/');
-    await waitForAppReady(page);
-
-    await setEditorContent(page, 'SELECT 1 as id, \'JSON Test\' as name');
-    await runQuery(page);
-
-    await waitForResults(page);
-
-    const downloadPromise = page.waitForEvent('download');
-
-    // Click JSON export button using data-testid
-    await page.locator('[data-testid="export-json"]').click();
-
-    const download = await downloadPromise;
-    expect(download.suggestedFilename()).toMatch(/\.json$/);
-  });
-
-  test.skip('should export results to Parquet', async ({ page }) => {
-    // Skip: Export uses blob URLs, not standard downloads
-    await page.goto('/');
-    await waitForAppReady(page);
-
-    await setEditorContent(page, 'SELECT 1 as id, \'Parquet Test\' as name');
-    await runQuery(page);
-
-    await waitForResults(page);
-
-    const downloadPromise = page.waitForEvent('download');
-
-    // Click Parquet export button using data-testid
-    await page.locator('[data-testid="export-parquet"]').click();
-
-    const download = await downloadPromise;
-    expect(download.suggestedFilename()).toMatch(/\.parquet$/);
+    await page.getByTestId('pagination-next').click();
+    await expect(json).toHaveValue(JSON.stringify(rows.slice(100), null, 2));
+    await views.getByRole('button', { name: 'Table' }).click();
+    await expect(json).toBeHidden();
+    await expect(firstCell).toBeVisible();
+    await expect(firstCell).toHaveText('100');
   });
 });
 

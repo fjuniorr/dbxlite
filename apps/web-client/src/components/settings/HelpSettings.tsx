@@ -37,7 +37,7 @@ const SUB_TABS: Array<{ id: HelpSubTab; label: string; icon: string }> = [
 	{ id: "bigquery", label: "BigQuery", icon: "☁" },
 	{ id: "snowflake", label: "Snowflake", icon: "❄" },
 	{ id: "ai", label: "AI Assistant", icon: "✨" },
-	{ id: "themes", label: "Themes & Export", icon: "🎨" },
+	{ id: "themes", label: "Themes & Results", icon: "🎨" },
 ];
 
 function pickDefaultSubTab(): HelpSubTab {
@@ -642,7 +642,7 @@ function HelpSettings({ initialSubTab }: HelpSettingsProps = {}) {
 			</>
 			)}
 
-			{/* Themes & Export */}
+			{/* Themes & Results */}
 			{activeSubTab === "themes" && (
 			<>
 			{/* Themes */}
@@ -765,37 +765,15 @@ function HelpSettings({ initialSubTab }: HelpSettingsProps = {}) {
 				</div>
 			</div>
 
-			{/* Export Options */}
+			{/* Result Views */}
 			<div style={sectionStyle}>
-				<h3 style={sectionTitleStyle}>Export Options</h3>
-				<table style={tableStyle}>
-					<thead>
-						<tr>
-							<th style={{ ...thStyle, width: "30%" }}>Format</th>
-							<th style={thStyle}>Use Case</th>
-						</tr>
-					</thead>
-					<tbody>
-						<tr>
-							<td style={tdStyle}>CSV</td>
-							<td style={tdStyle}>Spreadsheets, general use</td>
-						</tr>
-						<tr>
-							<td style={tdStyle}>JSON</td>
-							<td style={tdStyle}>APIs, structured data</td>
-						</tr>
-						<tr>
-							<td style={tdStyle}>Parquet</td>
-							<td style={tdStyle}>Analytics, columnar storage</td>
-						</tr>
-						<tr>
-							<td style={tdStyle}>Clipboard</td>
-							<td style={tdStyle}>Paste into other apps</td>
-						</tr>
-					</tbody>
-				</table>
+				<h3 style={sectionTitleStyle}>Result Views</h3>
+				<p style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+					Choose Table or JSON below the results. JSON shows the current page as an
+					array of records. Select and copy the text or use the page controls to see more rows.
+				</p>
 				<div style={{ ...noteStyle, marginTop: 12 }}>
-					<strong>Tip:</strong> Configure copy delimiter (Tab/Comma/Pipe) in Formatting settings.
+					<strong>Tip:</strong> Configure the table copy delimiter (Tab/Comma/Pipe) in Formatting settings.
 				</div>
 			</div>
 			</>

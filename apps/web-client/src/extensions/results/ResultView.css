@@ -1,0 +1,25 @@
+.result-view-switch {
+	display: inline-flex;
+}
+
+.result-view-switch .control-btn:first-child {
+	border-radius: 4px 0 0 4px;
+}
+
+.result-view-switch .control-btn:last-child {
+	border-radius: 0 4px 4px 0;
+	margin-left: -1px;
+}
+
+.result-view-switch .control-btn[aria-pressed="true"] {
+	position: relative;
+	border-color: var(--accent);
+	background: var(--accent);
+	color: white;
+}
+
+.cell-detail-textarea.json-results {
+	min-height: 0;
+	line-height: 1.55;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
