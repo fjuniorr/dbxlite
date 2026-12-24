@@ -18,8 +18,26 @@
 	color: white;
 }
 
-.cell-detail-textarea.json-results {
+.json-results {
+	flex: 1 1 0px;
+	height: 0;
 	min-height: 0;
+	overflow: auto;
+	margin: 0;
+	padding: 12px;
+	border: 1px solid var(--border);
+	border-radius: 4px;
+	background: var(--bg-primary);
+	color: var(--text-primary);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+	cursor: text;
 	line-height: 1.55;
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.json-results:focus-visible {
+	border-color: var(--accent);
 }

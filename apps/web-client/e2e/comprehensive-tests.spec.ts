@@ -221,10 +221,21 @@ test.describe('4. Result views', () => {
     await expect(firstCell).toBeHidden();
     const json = page.getByLabel('Results as JSON');
     const rows = Array.from({ length: 105 }, (_, id) => ({ id, title: 'A & B', notes: null }));
-    await expect(json).toHaveValue(JSON.stringify(rows.slice(0, 100), null, 2));
+    const firstPage = JSON.stringify(rows.slice(0, 100), null, 2);
+    await expect(json).toHaveJSProperty('textContent', firstPage);
+    await expect(page.getByTestId('pagination-next')).toBeInViewport();
+    expect(await json.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+    const tokens = json.locator('span');
+    const colors = await tokens.evaluateAll(spans =>
+      new Set(spans.slice(0, 6).map(span => getComputedStyle(span).color)).size
+    );
+    expect(colors).toBeGreaterThanOrEqual(4);
+    await json.click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(firstPage);
 
     await page.getByTestId('pagination-next').click();
-    await expect(json).toHaveValue(JSON.stringify(rows.slice(100), null, 2));
+    await expect(json).toHaveJSProperty('textContent', JSON.stringify(rows.slice(100), null, 2));
     await views.getByRole('button', { name: 'Table' }).click();
     await expect(json).toBeHidden();
     await expect(firstCell).toBeVisible();
