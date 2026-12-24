@@ -39,6 +39,7 @@ export class DuckDBHttpConnector implements BaseConnector {
   private baseUrl: string
   private connectionName: string
   private connected = false
+  private pending = Promise.resolve()
   private eventSource: EventSource | null = null
   private schemaChangeListeners: Array<() => void> = []
 
@@ -149,7 +150,14 @@ export class DuckDBHttpConnector implements BaseConnector {
   /**
    * Execute a SQL query and return raw result
    */
-  private async executeQuery(
+  private executeQuery(sql: string, options?: { maxRows?: number }): Promise<SuccessQueryResult> {
+    // DuckDB allows one pending result per named connection. Explorer and the editor share it.
+    const request = this.pending.then(() => this.sendQuery(sql, options))
+    this.pending = request.then(() => {}, () => {})
+    return request
+  }
+
+  private async sendQuery(
     sql: string,
     options?: { maxRows?: number }
   ): Promise<SuccessQueryResult> {
