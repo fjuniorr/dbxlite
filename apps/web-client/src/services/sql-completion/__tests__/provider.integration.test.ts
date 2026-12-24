@@ -25,6 +25,7 @@ import {
 	notifyTablesLoaded,
 	registerCatalogProvider,
 } from "../../catalog-schema-bridge";
+import { labelText } from "../ranking";
 import { createCompletionProvider } from "../provider";
 
 // ---------------------------------------------------------------------
@@ -198,6 +199,32 @@ describe("attached DuckDB catalogs", () => {
 		}],
 	});
 
+	test.each(["SELECT * FROM ", "SELECT * FROM der", "SELECT * FROM a JOIN ord"])(
+		"offers short table names with the full insertion path after %s", async (text) => {
+			const items = await getSuggestions(provider, makeFakeModel({ text }));
+			expect(items.find((s) => labelText(s) === "orders")).toMatchObject({
+				label: { label: "orders", description: "reports.sales" },
+				insertText: '"reports"."sales"."orders"',
+			});
+			expect(items.some((s) => labelText(s) === "accountid")).toBe(false);
+		},
+	);
+
+	test("offers columns across schemas before FROM and shows their origin", async () => {
+		const items = await getSuggestions(provider, makeFakeModel({ text: "SELECT acc" }));
+		expect(items.find((s) => labelText(s) === "accountid")).toMatchObject({
+			label: { label: "accountid", description: "reports.sales.orders" },
+			insertText: '"reports"."sales"."orders"."accountid"',
+		});
+		expect(items.some((s) => labelText(s) === "account_code")).toBe(true);
+	});
+
+	test("uses the alias in scope instead of inserting the entire column path", async () => {
+		const text = 'SELECT acc FROM "reports"."sales"."orders" o';
+		const items = await getSuggestions(provider, makeFakeModel({ text, cursorOffset: "SELECT acc".length }));
+		expect(items.find((s) => labelText(s) === "accountid")?.insertText).toBe("o.accountid");
+	});
+
 	test.each([
 		'SELECT * FROM reports.sales.orders WHERE acco',
 		'SELECT * FROM reports.sales.orders WHERE reports.sales.orders.',
@@ -205,7 +232,7 @@ describe("attached DuckDB catalogs", () => {
 		'SELECT * FROM "reports"."sales"."orders" WHERE "reports"."sales"."orders".',
 	])("suggests columns from the referenced table in %s", async (text) => {
 		const items = await getSuggestions(provider, makeFakeModel({ text }));
-		const labels = items.map((s) => s.label);
+		const labels = items.map(labelText);
 		expect(labels).toContain("accountid");
 		expect(labels).not.toContain("account_code");
 	});

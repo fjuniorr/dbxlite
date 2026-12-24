@@ -321,6 +321,7 @@ const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
 					showStatusBar: true,
 					preview: true,
 					showInlineDetails: true,
+					matchOnWordStartOnly: false,
 				},
 				// Apply autocomplete options based on mode
 				...autocompleteOptions,

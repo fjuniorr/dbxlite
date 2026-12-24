@@ -35,19 +35,8 @@ export const MAX_SCORE =
 	SCORE_BUDGET.FREQUENCY +
 	SCORE_BUDGET.TIEBREAK; // 1810
 
-/**
- * Monaco's CompletionItemKind values that we care about. These are
- * Monaco enum values, not our own kind taxonomy. We map them to
- * abstract kinds for ranking.
- *
- * Reference (Monaco's enum):
- *   1  = Function (our: "function")
- *   4  = Field    (our: "column")
- *   5  = Class    (our: "table")
- *   14 = Keyword  (our: "keyword")
- *   18 = Module   (our: "schema" / "database")
- *   27 = Snippet  (our: "snippet")
- */
+// The bundled keyword lists use older kind numbers. Accept those alongside
+// the current Monaco field and module kinds supplied by the editor.
 type AbstractKind =
 	| "keyword"
 	| "function"
@@ -61,12 +50,14 @@ function abstractKind(monacoKind: number): AbstractKind {
 	switch (monacoKind) {
 		case 1:
 			return "function";
+		case 3:
 		case 4:
 			return "column";
 		case 5:
 			return "table";
 		case 14:
 			return "keyword";
+		case 8:
 		case 18:
 			return "schema";
 		case 27:
@@ -178,8 +169,12 @@ function alphabeticalTiebreak(label: string): number {
 }
 
 export interface Rankable {
-	label: string;
+	label: string | { label: string };
 	kind: number; // Monaco CompletionItemKind value
+}
+
+export function labelText(item: Rankable): string {
+	return typeof item.label === "string" ? item.label : item.label.label;
 }
 
 export interface RankingContext {
@@ -196,17 +191,18 @@ export function scoreItem(item: Rankable, ctx: RankingContext): number {
 	// Context relevance currently == kind weight for the active context.
 	// A future refinement: per-label context tags. For now, share signal.
 	const contextRelevance = 0; // reserved budget; not used in v1
-	const dialectRelevance = ctx.dialectOnlyLabels.has(item.label.toUpperCase())
+	const label = labelText(item);
+	const dialectRelevance = ctx.dialectOnlyLabels.has(label.toUpperCase())
 		? SCORE_BUDGET.DIALECT
 		: 0;
-	const freq = Math.min(SCORE_BUDGET.FREQUENCY, frequencyScore(item.label));
-	const tie = Math.min(SCORE_BUDGET.TIEBREAK, alphabeticalTiebreak(item.label));
+	const freq = Math.min(SCORE_BUDGET.FREQUENCY, frequencyScore(label));
+	const tie = Math.min(SCORE_BUDGET.TIEBREAK, alphabeticalTiebreak(label));
 
 	const total = kindWeight + contextRelevance + dialectRelevance + freq + tie;
 	// Sanity guard: scores must stay within the documented budget.
 	if (total > MAX_SCORE) {
 		throw new Error(
-			`Ranking score ${total} exceeds MAX_SCORE ${MAX_SCORE} for item "${item.label}". A per-axis budget is being violated.`,
+			`Ranking score ${total} exceeds MAX_SCORE ${MAX_SCORE} for item "${label}". A per-axis budget is being violated.`,
 		);
 	}
 	return total;
@@ -234,6 +230,6 @@ export function applyRanking<T extends Rankable>(
 ): (T & { sortText: string; score: number })[] {
 	return items.map((item) => {
 		const score = scoreItem(item, ctx);
-		return { ...item, score, sortText: encodeSortText(score, item.label) };
+		return { ...item, score, sortText: encodeSortText(score, labelText(item)) };
 	});
 }

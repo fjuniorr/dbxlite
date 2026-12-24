@@ -12,6 +12,7 @@
  */
 
 import type * as monaco from "monaco-editor";
+import { catalogSuggestions } from "../../extensions/catalogSuggestions";
 import {
 	getSchemaFromAllSources,
 	getSchemaStub,
@@ -234,7 +235,7 @@ export function createCompletionProvider(
 				});
 				// applyRanking adds `score` and `sortText` fields. Monaco only
 				// cares about sortText; score is for tests/debugging.
-				return ranked as unknown as monaco.languages.CompletionItem[];
+				return ranked;
 			};
 
 			// Parse CTE names and table aliases from the CURRENT STATEMENT, not
@@ -580,14 +581,18 @@ export function createCompletionProvider(
 				"No dot notation detected, falling through to SQL context. dotMatch was:",
 				dotMatch,
 			);
-			const sqlContext = detectSQLContext(textUntilPosition);
+			// Keep FROM and JOIN in table mode after the first character is typed.
+			const beforeWord = textUntilPosition.slice(0, textUntilPosition.length - word.length);
+			const contextText = activeDialect === "duckdb" && detectSQLContext(beforeWord) === "table"
+				? beforeWord : textUntilPosition;
+			const sqlContext = detectSQLContext(contextText);
 			logger.debug("SQL context detected:", sqlContext);
 
 			// Get contextual SQL completions (keywords, functions, snippets)
 			// scoped to the active dialect (so Snowflake users get QUALIFY,
 			// BigQuery users get ARRAY_AGG WITH OFFSET, etc.).
 			const sqlCompletions = getContextualCompletions(
-				textUntilPosition,
+				contextText,
 				lineContent,
 				activeDialect,
 			);
@@ -605,64 +610,29 @@ export function createCompletionProvider(
 				});
 			}
 
-			// A server catalog can contain thousands of unrelated columns. Prefer
-			// tables named in the current statement when their metadata is available.
-			const referenced = activeDialect === "duckdb" && isFullMode
-				? aliases.flatMap((ref) => {
-						if (ref.isCTE || !ref.databaseName || !ref.schemaName) return [];
-						const table = findTable(ref.tableName, ref.databaseName, ref.schemaName);
-						return table?.columns.length ? [table] : [];
-					})
-				: [];
-			const columnTables = referenced.length ? new Set(referenced) : schema.tables;
+			if (sqlContext === "table" || sqlContext === "all") {
+				for (const src of schema.topLevelSources) {
+					suggestions.push({
+						label: src.displayName || src.name,
+						kind: m.languages.CompletionItemKind.Module,
+						insertText: quoteIdentifier(src.name, src.sourceType),
+						detail: `Data source (${src.sourceType})`,
+						documentation: `${src.sourceType} data source: ${src.name}`,
+						range,
+					});
+				}
+			}
 
-			// Context-based schema suggestions
-			if (sqlContext === "table") {
-				// After FROM/JOIN: show top-level sources (databases, files)
-				const topLevelSources = schema.topLevelSources || [];
-				for (const src of topLevelSources) {
-					// For BigQuery, use backticks
-					const insertText =
-						quoteIdentifier(src.name, src.sourceType);
-					suggestions.push({
-						label: src.displayName || src.name,
-						kind: m.languages.CompletionItemKind.Module,
-						insertText,
-						detail: `Data source (${src.sourceType})`,
-						documentation: `${src.sourceType} data source: ${src.name}`,
-						range,
-					});
-				}
-			} else if (sqlContext === "column" && isFullMode) {
-				for (const t of columnTables) {
-					for (const c of t.columns) {
-						suggestions.push({
-							label: c,
-							kind: m.languages.CompletionItemKind.Field,
-							insertText: quoteColumn(c, t.sourceType),
-							detail: `Column from ${t.name}`,
-							documentation: `Column: ${t.name}.${c}`,
-							range,
-						});
-					}
-				}
-			} else if (sqlContext === "all") {
-				// Show top-level sources in both modes; columns only in full.
-				const topLevelSources = schema.topLevelSources || [];
-				for (const src of topLevelSources) {
-					const insertText =
-						quoteIdentifier(src.name, src.sourceType);
-					suggestions.push({
-						label: src.displayName || src.name,
-						kind: m.languages.CompletionItemKind.Module,
-						insertText,
-						detail: `Data source (${src.sourceType})`,
-						documentation: `${src.sourceType} data source: ${src.name}`,
-						range,
-					});
-				}
-				// Also show columns in 'all' context (full mode only)
-				if (isFullMode) for (const t of columnTables) {
+			const includeColumns = isFullMode && (sqlContext === "column" || sqlContext === "all");
+			if (activeDialect === "duckdb" && (includeColumns || sqlContext === "table" || sqlContext === "all")) {
+				const items = catalogSuggestions({
+					tables: schema.tables, aliases, includeColumns, range,
+					kinds: m.languages.CompletionItemKind, quoteColumn,
+				});
+				return { suggestions: rank(suggestions.concat(items)) };
+			}
+			if (includeColumns) {
+				for (const t of schema.tables) {
 					for (const c of t.columns) {
 						suggestions.push({
 							label: c,

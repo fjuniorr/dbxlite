@@ -262,6 +262,8 @@ function generateMonacoThemeData(theme: ThemeDefinition): MonacoThemeData {
 			"editorSuggestWidget.border": theme.colors.border,
 			"editorSuggestWidget.foreground": m.foreground,
 			"editorSuggestWidget.selectedBackground": m.selection,
+			"editorSuggestWidget.selectedForeground": m.foreground,
+			"editorSuggestWidget.focusHighlightForeground": m.foreground,
 			"editorSuggestWidget.highlightForeground": theme.colors.accent,
 		},
 	};

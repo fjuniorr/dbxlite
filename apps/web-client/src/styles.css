@@ -761,7 +761,7 @@ body {
 }
 
 /* Main Content */
-.main {
+.app > .main {
 	flex: 1;
 	padding: 20px;
 	display: flex;
@@ -1949,7 +1949,7 @@ body {
 		padding-bottom: 0;
 	}
 
-	.main {
+	.app > .main {
 		padding: 12px;
 		gap: 12px;
 	}
@@ -3410,15 +3410,6 @@ button.server-tip-clickable:active {
 	.app-with-explorer .main-content {
 		margin-left: 0;
 	}
-}
-
-/* Monaco Editor - Reset global CSS interference */
-.monaco-editor .suggest-widget,
-.monaco-editor .suggest-widget * {
-	all: revert;
-	color: revert;
-	background: revert;
-	-webkit-text-fill-color: revert;
 }
 
 /* Ensure suggest widget appears above other elements with proper background */
