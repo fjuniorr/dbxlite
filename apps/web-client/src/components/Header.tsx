@@ -1,4 +1,5 @@
 import type { ConnectorType } from "../services/streaming-query-service";
+import { ServerTools } from "../extensions/ServerTools";
 import { useMode } from "../hooks/useMode";
 import type { ResultsLayout } from "../stores/settingsStore";
 import {
@@ -79,6 +80,7 @@ interface HeaderProps {
 	// Explorer
 	showExplorer: boolean;
 	onToggleExplorer: () => void;
+	onServerCatalogChange: () => void;
 
 	// Results grid layout (bottom / right / hidden)
 	resultsLayout: ResultsLayout;
@@ -131,6 +133,7 @@ export default function Header({
 	showLongRunningOverlay,
 	showExplorer,
 	onToggleExplorer,
+	onServerCatalogChange,
 	resultsLayout,
 	onSetResultsLayout,
 	isPanelMaximized,
@@ -255,6 +258,16 @@ export default function Header({
 					)}
 					<span className="btn-label">Explorer</span>
 				</button>
+
+				{isHttpMode && (
+					<ServerTools
+						disabled={isDisabled || isLoading || activeConnector !== "duckdb"}
+						onCatalogChange={(connected) => {
+							if (connected && !showExplorer) onToggleExplorer();
+							onServerCatalogChange();
+						}}
+					/>
+				)}
 
 				<div
 					className="results-layout-toggle"

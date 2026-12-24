@@ -688,6 +688,7 @@ function AppContent() {
 				showLongRunningOverlay={showLongRunningOverlay}
 				showExplorer={showExplorer}
 				onToggleExplorer={toggleExplorer}
+				onServerCatalogChange={() => serverDatabaseRefreshRef.current?.()}
 				resultsLayout={resultsLayout}
 				onSetResultsLayout={setResultsLayout}
 				isPanelMaximized={maximizedPanel !== null}

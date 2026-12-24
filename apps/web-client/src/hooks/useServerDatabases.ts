@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { serverCatalogs } from "../extensions/catalogs";
 import type { Column, Schema, Table } from "../types/data-source";
 import { queryService } from "../services/streaming-query-service";
 import { createLogger } from "../utils/logger";
@@ -59,12 +60,12 @@ export function useServerDatabases(isHttpMode: boolean) {
 		try {
 			// Get all attached databases (exclude system databases)
 			const dbQuery = `
-				SELECT database_name, path, readonly
+				SELECT database_name, type, CASE WHEN type <> 'postgres' THEN path END AS path, readonly
 				FROM duckdb_databases()
 				WHERE database_name NOT IN ('memory', 'system', 'temp')
 				ORDER BY database_name
 			`;
-			const dbResult = await queryService.executeQuery(dbQuery);
+			const dbResult = await queryService.executeQueryOnConnector("duckdb", dbQuery);
 			logger.debug("Found attached databases:", dbResult.rows);
 
 			const databases: ServerDatabase[] = [];
@@ -73,6 +74,13 @@ export function useServerDatabases(isHttpMode: boolean) {
 				const dbName = String(dbRow.database_name);
 				const dbPath = dbRow.path ? String(dbRow.path) : null;
 				const readonly = Boolean(dbRow.readonly);
+
+				const readCatalog = serverCatalogs.get(String(dbRow.type));
+				if (readCatalog) {
+					const schemas = await readCatalog(dbName);
+					databases.push({ name: dbName, path: dbPath, readonly, schemas });
+					continue;
+				}
 
 				// Get tables AND views for this database
 				const escapedDbName = escapeStringLiteral(dbName);

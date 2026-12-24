@@ -26,6 +26,7 @@ const mockOnSchemaChange = vi.fn((_cb: unknown) => vi.fn());
 
 vi.mock("../../services/streaming-query-service", () => ({
 	queryService: {
+		executeQueryOnConnector: (_connector: string, sql: string) => mockExecuteQuery(sql),
 		executeQuery: (sql: string) => mockExecuteQuery(sql),
 		isConnectorReady: () => mockIsConnectorReady(),
 		onSchemaChange: (cb: unknown) => mockOnSchemaChange(cb),
@@ -160,6 +161,31 @@ describe("useServerDatabases", () => {
 	});
 
 	describe("schema introspection", () => {
+		it("loads every PostgreSQL table without counting rows or returning a connection string", async () => {
+			mockExecuteQuery
+				.mockResolvedValueOnce({
+					rows: [{ database_name: "reports", type: "postgres", readonly: true }],
+				})
+				.mockResolvedValueOnce({
+					rows: Array.from({ length: 51 }, (_, i) => ({
+						schema_name: "public", table_name: `t${i}`, column_name: "id", data_type: "INTEGER",
+					})),
+				});
+
+			const { result } = renderHook(() => useServerDatabases(true));
+			await act(async () => {
+				await result.current.refreshDatabases();
+			});
+
+			const db = result.current.databases[0];
+			expect(db.path).toBeNull();
+			expect(db.schemas[0].tables).toHaveLength(51);
+			expect(db.schemas[0].tables[50].rowCount).toBeUndefined();
+			expect(mockExecuteQuery).toHaveBeenCalledTimes(2);
+			expect(mockExecuteQuery.mock.calls[1][0]).toContain("duckdb_columns()");
+			expect(mockExecuteQuery.mock.calls[1][0]).not.toMatch(/COUNT\s*\(/i);
+		});
+
 		it("uses escapeStringLiteral for SQL safety", async () => {
 			mockExecuteQuery
 				.mockResolvedValueOnce({
